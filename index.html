@@ -1,0 +1,271 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SKY & STEEL — Combined-Arms 3D Vehicular Combat</title>
+  <link rel="stylesheet" href="css/style.css" />
+  <!-- PeerJS via CDN for Serverless WebRTC Multiplayer -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <!-- Import Map for Three.js ES Modules -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.165.0/build/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- HANGAR / MAIN MENU OVERLAY -->
+  <div id="hangar-ui" class="overlay-screen active">
+    <header class="top-bar">
+      <div class="brand">
+        <span class="brand-badge">COMBINED ARMS</span>
+        <h1>SKY <span class="amber">&</span> STEEL</h1>
+      </div>
+
+      <div class="mode-selector-wrap">
+        <label for="game-mode-select">BATTLE MODE</label>
+        <select id="game-mode-select">
+          <option value="GAB">Ground Arcade Battles (GAB)</option>
+          <option value="GRB">Ground Realistic Battles (GRB)</option>
+          <option value="AAB">Air Arcade Battles (AAB)</option>
+          <option value="ARB">Air Realistic Battles (ARB)</option>
+        </select>
+        <button id="btn-to-battle" class="btn-battle">TO BATTLE!</button>
+      </div>
+
+      <div class="economy-panel">
+        <div class="econ-item">
+          <span class="label">PILOT LVL</span>
+          <span id="hud-level" class="val">1</span>
+        </div>
+        <div class="econ-item">
+          <span class="label">SILVER LIONS</span>
+          <span id="hud-sl" class="val silver">150,000 SL</span>
+        </div>
+        <div class="econ-item">
+          <span class="label">CONVERTIBLE RP</span>
+          <span id="hud-rp" class="val blue">2,500 RP</span>
+        </div>
+      </div>
+    </header>
+
+    <!-- Left Vehicle Inspector Card -->
+    <aside class="vehicle-card">
+      <div class="card-header">
+        <span id="card-nation" class="nation-tag">USA</span>
+        <span id="card-br" class="br-tag">BR 1.3</span>
+      </div>
+      <h2 id="card-name">M4A1 Sherman</h2>
+      <p id="card-class" class="sub-class">Rank II • Medium Tank</p>
+      <div class="stat-grid" id="card-stats"></div>
+      <div class="controls-hint">
+        <h4>CONTROLS BRIEF</h4>
+        <div id="controls-list"></div>
+      </div>
+    </aside>
+
+    <!-- Right Multiplayer & Actions Panel -->
+    <aside class="right-actions">
+      <button id="btn-open-techtree" class="btn-tactical">
+        <span class="icon">⬡</span> RESEARCH / TECH TREE
+      </button>
+      <button id="btn-open-lobby" class="btn-tactical amber-border">
+        <span class="icon">📡</span> ONLINE SQUAD / MULTIPLAYER
+      </button>
+      <div id="lobby-mini-status" class="mini-status">
+        STATUS: <span class="status-dot offline"></span> SOLO / OFFLINE READY
+      </div>
+    </aside>
+
+    <!-- Bottom Nation & Active Lineup Bar -->
+    <footer class="bottom-dock">
+      <div class="nation-tabs">
+        <button class="nation-btn active" data-nation="USA">🇺🇸 USA</button>
+        <button class="nation-btn" data-nation="GER">🇩🇪 GERMANY</button>
+        <button class="nation-btn" data-nation="USSR">🇷🇺 USSR</button>
+      </div>
+      <div id="crew-slots" class="crew-slots"></div>
+    </footer>
+  </div>
+
+  <!-- TECH TREE MODAL -->
+  <div id="techtree-modal" class="modal-backdrop hidden">
+    <div class="modal-window techtree-window">
+      <div class="modal-header">
+        <div>
+          <h2>NATION TECH TREE — <span id="tt-nation-title">USA</span></h2>
+          <p class="modal-sub">Research and purchase vehicles to expand your lineup. Earning RP in battle automatically progresses your active research target.</p>
+        </div>
+        <div class="tt-controls">
+          <button class="nation-btn-tt active" data-nation="USA">USA</button>
+          <button class="nation-btn-tt" data-nation="GER">GERMANY</button>
+          <button class="nation-btn-tt" data-nation="USSR">USSR</button>
+          <button id="btn-close-techtree" class="btn-close">✕</button>
+        </div>
+      </div>
+      <div class="techtree-columns-header">
+        <div>LIGHT / SCOUT</div>
+        <div>MEDIUM / MBT</div>
+        <div>HEAVY / TD</div>
+        <div>SPAA</div>
+        <div>FIGHTERS</div>
+        <div>STRIKE / BOMBERS</div>
+      </div>
+      <div id="techtree-grid" class="techtree-grid"></div>
+    </div>
+  </div>
+
+  <!-- ONLINE MULTIPLAYER LOBBY MODAL -->
+  <div id="lobby-modal" class="modal-backdrop hidden">
+    <div class="modal-window lobby-window">
+      <div class="modal-header">
+        <h2>SERVERLESS P2P MULTIPLAYER LOBBY (WebRTC)</h2>
+        <button id="btn-close-lobby" class="btn-close">✕</button>
+      </div>
+      <div class="lobby-body">
+        <div class="lobby-col">
+          <h3>HOST A MATCH</h3>
+          <p>Create an authoritative match room. Remaining slots (up to 12v12) automatically backfill with BR-matched AI bots.</p>
+          <div class="form-row">
+            <label>Team Size (per side)</label>
+            <select id="lobby-team-size">
+              <option value="6">6 vs 6 Skirmish</option>
+              <option value="8" selected>8 vs 8 Standard</option>
+              <option value="12">12 vs 12 Large Battle</option>
+            </select>
+          </div>
+          <button id="btn-host-match" class="btn-tactical full">CREATE ONLINE ROOM</button>
+          <div id="host-room-box" class="room-box hidden">
+            <label>SHAREABLE ROOM CODE</label>
+            <div class="copy-row">
+              <input type="text" id="host-room-id" readonly />
+              <button id="btn-copy-room" class="btn-small">COPY LINK</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="lobby-divider">OR</div>
+
+        <div class="lobby-col">
+          <h3>JOIN EXISTING ROOM</h3>
+          <p>Enter a friend's Room Code or open an invite link with <code>?room=CODE</code>.</p>
+          <div class="form-row">
+            <label>Host Room Code</label>
+            <input type="text" id="join-room-input" placeholder="e.g. SS-8492" />
+          </div>
+          <button id="btn-join-match" class="btn-tactical amber-border full">CONNECT TO HOST</button>
+        </div>
+      </div>
+
+      <div class="lobby-roster">
+        <h4>CONNECTED PLAYERS & PEER TELEMETRY</h4>
+        <div id="lobby-log" class="lobby-log">Ready. No active WebRTC session.</div>
+        <ul id="lobby-player-list" class="player-list"></ul>
+      </div>
+    </div>
+  </div>
+
+  <!-- IN-BATTLE TACTICAL HUD -->
+  <div id="battle-hud" class="hidden">
+    <!-- Top Compass & Tickets -->
+    <div class="hud-top">
+      <div class="ticket-bar allied">
+        <span>ALLIES</span>
+        <div class="bar-track"><div id="tickets-ally-fill" class="bar-fill" style="width:100%"></div></div>
+        <span id="tickets-ally-val">1000</span>
+      </div>
+
+      <div class="compass-box">
+        <div id="compass-heading">HDG 000°</div>
+        <div class="zone-badges">
+          <span id="zone-A" class="zone-pill">A</span>
+          <span id="zone-B" class="zone-pill">B</span>
+          <span id="zone-C" class="zone-pill">C</span>
+        </div>
+      </div>
+
+      <div class="ticket-bar axis">
+        <span id="tickets-enemy-val">1000</span>
+        <div class="bar-track"><div id="tickets-enemy-fill" class="bar-fill" style="width:100%"></div></div>
+        <span>HOSTILES</span>
+      </div>
+    </div>
+
+    <!-- Network & FPS Telemetry -->
+    <div class="hud-net">
+      <span id="hud-mode-badge">GAB</span> |
+      <span id="hud-ping">PING: 0ms (LOCAL)</span> |
+      <span id="hud-sp" class="amber">SP: 450</span>
+      <button id="btn-leave-battle" class="btn-exit">EXIT BATTLE</button>
+    </div>
+
+    <!-- Kill Feed -->
+    <div id="kill-feed" class="kill-feed"></div>
+
+    <!-- Center Aiming Reticle / Gunner Sight / Air Lead Indicator -->
+    <div id="reticle-layer">
+      <div id="sniper-vignette" class="hidden">
+        <div class="mil-dots"></div>
+      </div>
+      <div id="crosshair-main" class="crosshair">
+        <div id="pen-indicator" class="pen-dot"></div>
+        <span id="rangefinder-text" class="rf-text">--- m</span>
+      </div>
+      <div id="lead-indicator" class="lead-circle hidden"></div>
+      <div id="hit-marker" class="hit-marker hidden"></div>
+    </div>
+
+    <!-- 2D Projected Target Markers (Arcade / Spotted) -->
+    <div id="target-markers-layer"></div>
+
+    <!-- Bottom Left Vehicle Telemetry & Damage Paperdoll -->
+    <div class="hud-bottom-left">
+      <div class="telemetry-box">
+        <div id="telem-line-1">SPD: 0 km/h | RPM: 800</div>
+        <div id="telem-line-2">GEAR: N | HULL: 100%</div>
+        <div id="telem-line-3">ENGINE: OK | GUNNER: OK</div>
+      </div>
+    </div>
+
+    <!-- Bottom Center Ammo / Ordnance Bar -->
+    <div class="hud-bottom-center">
+      <div class="reload-bar-wrap">
+        <div id="reload-progress" class="reload-fill"></div>
+        <span id="reload-text">READY</span>
+      </div>
+      <div id="ammo-slots" class="ammo-slots"></div>
+    </div>
+
+    <!-- Bottom Right Tactical Minimap -->
+    <div class="hud-bottom-right">
+      <canvas id="minimap-canvas" width="180" height="180"></canvas>
+    </div>
+
+    <!-- Respawn / Spawn Point Selection Modal inside Battle -->
+    <div id="respawn-overlay" class="respawn-overlay hidden">
+      <div class="respawn-box">
+        <h3 id="respawn-title">VEHICLE DESTROYED — SELECT DEPLOYMENT</h3>
+        <p id="respawn-sub">Available Spawn Points (SP): <span id="respawn-sp" class="amber">450</span></p>
+        <div id="respawn-options" class="respawn-options"></div>
+      </div>
+    </div>
+
+    <!-- Post-Battle Debriefing -->
+    <div id="debrief-overlay" class="respawn-overlay hidden">
+      <div class="respawn-box debrief">
+        <h2 id="debrief-result">VICTORY</h2>
+        <div id="debrief-stats" class="debrief-stats"></div>
+        <button id="btn-return-hangar" class="btn-battle">RETURN TO HANGAR</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
